@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/../libs/Darstellung.php';
+
 /**
  * Enigma2-Receiver (Dreambox, Vu+, Gigablue ...) ueber die Web-API des
  * Webinterface unter /web/. OpenWebIF und das DreamOS-Webinterface bieten
@@ -14,12 +16,9 @@ declare(strict_types=1);
  * Benutzer und Passwort gehen nur als HTTP-Basic-Anmeldung an curl, nie in
  * die URL, das Debug-Fenster oder eine Meldung.
  */
-class Enigma2Device extends IPSModule
+class Enigma2Device extends IPSModuleStrict
 {
-    // Darstellungen von IP-Symcon (/usr/share/symcon/presentations/)
-    private const P_SCHALTER = '{60AE6B26-B3E2-BDB1-A3A1-BE232940664B}';
-    private const P_SCHIEBER = '{6B9CAEEC-5958-C223-30F7-BD36569FC57A}';
-    private const P_WERT = '{3319437D-7CDE-699D-750A-3C6A3841FA75}';
+    use \SymconEnigma2\Darstellung;
 
     private const ZUSTAND = [0 => 'nicht erreichbar', 1 => 'Standby', 2 => 'eingeschaltet'];
 
@@ -28,13 +27,13 @@ class Enigma2Device extends IPSModule
     private const STANDBY = 5;
 
     // Status der Instanz (form.json)
-    private const S_ABGELEHNT = 201;
-    private const S_NICHT_ERREICHBAR = 202;
+    private const S_ABGELEHNT = IS_EBASE + 1;
+    private const S_NICHT_ERREICHBAR = IS_EBASE + 2;
 
     /** Gesetzt, wenn ausfuehren() wegen eines laufenden Befehls nichts getan hat. */
     private bool $belegt = false;
 
-    public function Create()
+    public function Create(): void
     {
         parent::Create();
 
@@ -49,7 +48,7 @@ class Enigma2Device extends IPSModule
         $this->RegisterTimer('Update', 0, 'E2_Update($_IPS[\'TARGET\']);');
     }
 
-    public function ApplyChanges()
+    public function ApplyChanges(): void
     {
         parent::ApplyChanges();
 
@@ -61,7 +60,7 @@ class Enigma2Device extends IPSModule
         $this->SetStatus($aktiv ? IS_ACTIVE : IS_INACTIVE);
     }
 
-    public function RequestAction($Ident, $Value)
+    public function RequestAction(string $Ident, mixed $Value): void
     {
         switch ($Ident) {
             case 'POWER':
@@ -278,7 +277,7 @@ class Enigma2Device extends IPSModule
      * Fuehrt $befehl unter der Sperre der Instanz aus. Gibt dessen Ergebnis
      * zurueck oder null bei Fehler; mit $warnen als Warnung fuer den Aufrufer.
      */
-    private function ausfuehren(callable $befehl, bool $warnen = true, int $warten = 5000)
+    private function ausfuehren(callable $befehl, bool $warnen = true, int $warten = 5000): mixed
     {
         $this->belegt = false;
         if ($this->host() === '') {
@@ -298,7 +297,7 @@ class Enigma2Device extends IPSModule
         }
     }
 
-    private function fehler(string $text, bool $warnen)
+    private function fehler(string $text, bool $warnen): null
     {
         $this->SendDebug('Fehler', $text, 0);
         if ($warnen) {
@@ -388,25 +387,23 @@ class Enigma2Device extends IPSModule
 
     private function registerVariables(): void
     {
-        $this->RegisterVariableBoolean('POWER', 'Eingeschaltet', self::pSchalter('Power'), 1);
-        $this->EnableAction('POWER');
+        $this->registriereVariable('POWER', 'Eingeschaltet', VARIABLETYPE_BOOLEAN, self::pSchalter('power-off'), 1);
+        $this->registriereVariable('STATUS', 'Zustand', VARIABLETYPE_INTEGER, self::pAufz(self::ZUSTAND, 'circle-info'), 2);
+        $this->registriereVariable('CHANNEL', 'Sender', VARIABLETYPE_STRING, self::pText('tv'), 3);
+        $this->registriereVariable('EVENT', 'Sendung', VARIABLETYPE_STRING, self::pText('circle-info'), 4);
+        // Schrittweite 5 wie bisher; die Vorlage geht in Einerschritten
+        $this->registriereVariable('VOLUME', 'Lautstärke', VARIABLETYPE_INTEGER,
+            self::pVorlage(VARIABLE_TEMPLATE_SLIDER_VOLUME, ['STEP_SIZE' => 5], VARIABLE_PRESENTATION_SLIDER), 5);
+        $this->registriereVariable('MUTE', 'Stumm', VARIABLETYPE_BOOLEAN,
+            self::pVorlage(VARIABLE_TEMPLATE_SWITCH_MUTE, [], VARIABLE_PRESENTATION_SWITCH), 6);
 
-        $this->RegisterVariableInteger('STATUS', 'Zustand', self::pAufz(self::ZUSTAND, 'Information'), 2);
-        $this->RegisterVariableString('CHANNEL', 'Sender', ['PRESENTATION' => self::P_WERT, 'ICON' => 'Tv'], 3);
-        $this->RegisterVariableString('EVENT', 'Sendung', ['PRESENTATION' => self::P_WERT, 'ICON' => 'Information'], 4);
-
-        $this->RegisterVariableInteger('VOLUME', 'Lautstärke', [
-            'PRESENTATION' => self::P_SCHIEBER, 'MIN' => 0, 'MAX' => 100, 'STEP_SIZE' => 5,
-            'DIGITS' => 0, 'SUFFIX' => ' %', 'ICON' => 'Speaker',
-        ], 5);
-        $this->EnableAction('VOLUME');
-
-        $this->RegisterVariableBoolean('MUTE', 'Stumm', self::pSchalter('Speaker'), 6);
-        $this->EnableAction('MUTE');
+        foreach (['POWER', 'VOLUME', 'MUTE'] as $ident) {
+            $this->MaintainAction($ident, true);
+        }
     }
 
     /** Nur bei Aenderung schreiben: Die Abfrage laeuft alle paar Sekunden. */
-    private function setzen(string $ident, $wert): void
+    private function setzen(string $ident, mixed $wert): void
     {
         if ($this->GetValue($ident) !== $wert) {
             $this->SetValue($ident, $wert);
@@ -432,28 +429,5 @@ class Enigma2Device extends IPSModule
     private static function wahr(?string $wert): bool
     {
         return strtolower((string) $wert) === 'true';
-    }
-
-    /**
-     * Feste Texte fuer Ganzzahlen. Nicht die Darstellung "Aufzaehlung": Die
-     * verlangt eine Aktion an der Variable, und ohne Aktion zeigt die
-     * Kachel-Visualisierung nur die rohe Zahl. Die Darstellung "Wert" kennt
-     * fuer Ganzzahlen Intervalle mit festem Text.
-     */
-    private static function pAufz(array $optionen, string $icon): array
-    {
-        $iv = [];
-        foreach ($optionen as $wert => $text) {
-            $iv[] = ['IntervalMinValue' => $wert, 'IntervalMaxValue' => $wert, 'ConstantActive' => true, 'ConstantValue' => $text,
-                     'ConversionFactor' => 1, 'PrefixActive' => false, 'PrefixValue' => '', 'IconActive' => false, 'IconValue' => '',
-                     'ColorActive' => false, 'ColorValue' => -1, 'ContentColorActive' => false, 'ContentColorValue' => -1,
-                     'SuffixActive' => false, 'SuffixValue' => '', 'DigitsActive' => false, 'DigitsValue' => 0];
-        }
-        return ['PRESENTATION' => self::P_WERT, 'ICON' => $icon, 'DIGITS' => 0, 'INTERVALS_ACTIVE' => true, 'INTERVALS' => json_encode($iv)];
-    }
-
-    private static function pSchalter(string $icon): array
-    {
-        return ['PRESENTATION' => self::P_SCHALTER, 'ICON_TRUE' => $icon, 'ICON_FALSE' => $icon, 'USE_ICON_FALSE' => false, 'USAGE_TYPE' => 0];
     }
 }

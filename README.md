@@ -16,7 +16,7 @@ Das Modul kann:
 
 ## Voraussetzungen
 
-- IP-Symcon ab 8.0, getestet mit 9.0 auf einer SymBox
+- IP-Symcon ab 9.1 (bis Modulversion 1.0: ab 8.0)
 - Enigma2-Receiver mit Webinterface, getestet mit einer Dreambox DM7080
   (DreamOS, Webinterface 1.9.0)
 
@@ -42,6 +42,21 @@ einheitlich im Netz. Die geprüfte Dreambox kündigt per mDNS nur SSH, SFTP und
 SMB an, per SSDP nur ihren DLNA-Dienst. Andere Images machen es wieder
 anders. Eine Suche würde deshalb Geräte übersehen oder fremde finden. Die
 Adresse wird von Hand eingetragen.
+
+### Umstieg auf Version 1.1
+
+Version 1.1 baut auf `IPSModuleStrict` und den Vorlagen von IP-Symcon 9.1
+auf. Instanz, Variablen, Idents, Einheiten und Funktionen bleiben. Was sich
+ändert:
+
+- **Lautstärke** und **Stumm** nutzen die Vorlagen von IP-Symcon. Die
+  Visualisierung erkennt sie dadurch als Lautstärkeregler und als
+  Stummschalter. Der Regler geht weiter in Fünferschritten.
+- **Sender** hat jetzt ein Fernseher-Icon. Der frühere Name „Tv“ war
+  ungültig, deshalb blieb die Stelle leer.
+- Fremde Skripte können die Variablen der Instanz nicht mehr beschreiben
+  (`SetValue` von außen scheitert). Lesen geht wie bisher, schalten über
+  `RequestAction` und die Funktionen unten.
 
 ## Zugangsdaten
 
